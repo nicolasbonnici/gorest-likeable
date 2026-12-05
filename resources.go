@@ -6,6 +6,8 @@ import (
 	"github.com/nicolasbonnici/gorest/crud"
 	"github.com/nicolasbonnici/gorest/database"
 	"github.com/nicolasbonnici/gorest/processor"
+	"github.com/nicolasbonnici/gorest/rbac"
+	gorestrouter "github.com/nicolasbonnici/gorest/router"
 )
 
 type LikeResource struct {
@@ -13,7 +15,7 @@ type LikeResource struct {
 	service   *LikeService
 }
 
-func RegisterLikeRoutes(router fiber.Router, db database.Database, config *Config) {
+func RegisterLikeRoutes(r fiber.Router, db database.Database, config *Config) {
 	likeCRUD := crud.New[Like](db)
 	hooks := NewLikeHooks(db, config)
 	converter := &LikeConverter{}
@@ -52,15 +54,22 @@ func RegisterLikeRoutes(router fiber.Router, db database.Database, config *Confi
 		service:   NewLikeService(db),
 	}
 
-	router.Get("/likes", res.GetAll)
+	read := rbac.ReadChain(config.chains())
+	write := rbac.WriteChain(db, config.chains())
+	create := write
+	if config.AllowAnonymous {
+		create = read
+	}
+
+	gorestrouter.Mount(r.Get, "/likes", read, res.GetAll)
 	// Static routes are registered before the "/likes/:id" parameter route so
 	// they are not shadowed by it.
-	router.Get("/likes/count", res.Count)
-	router.Post("/likes/state", res.State)
-	router.Get("/likes/:id", res.GetByID)
-	router.Post("/likes", res.Create)
-	router.Put("/likes/:id", res.Update)
-	router.Delete("/likes/:id", res.Delete)
+	gorestrouter.Mount(r.Get, "/likes/count", read, res.Count)
+	gorestrouter.Mount(r.Post, "/likes/state", read, res.State)
+	gorestrouter.Mount(r.Get, "/likes/:id", read, res.GetByID)
+	gorestrouter.Mount(r.Post, "/likes", create, res.Create)
+	gorestrouter.Mount(r.Put, "/likes/:id", write, res.Update)
+	gorestrouter.Mount(r.Delete, "/likes/:id", write, res.Delete)
 }
 
 func (r *LikeResource) Create(c fiber.Ctx) error {
