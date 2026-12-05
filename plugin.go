@@ -7,6 +7,16 @@ import (
 	"github.com/nicolasbonnici/gorest/plugin"
 )
 
+const modulePath = "github.com/nicolasbonnici/gorest-likeable"
+
+var (
+	_ plugin.Plugin            = (*LikeablePlugin)(nil)
+	_ plugin.EndpointSetup     = (*LikeablePlugin)(nil)
+	_ plugin.ManifestProvider  = (*LikeablePlugin)(nil)
+	_ plugin.MigrationProvider = (*LikeablePlugin)(nil)
+	_ plugin.OpenAPIProvider   = (*LikeablePlugin)(nil)
+)
+
 type LikeablePlugin struct {
 	config Config
 	db     database.Database
@@ -20,49 +30,30 @@ func (p *LikeablePlugin) Name() string {
 	return "likeable"
 }
 
-func (p *LikeablePlugin) Dependencies() []string {
-	return []string{}
+func (p *LikeablePlugin) Manifest() plugin.Manifest {
+	return plugin.Manifest{
+		Version: plugin.ModuleVersion(modulePath),
+		GoREST:  ">=0.8.0 <0.9.0",
+		WriteRoutes: []plugin.Route{
+			{Method: fiber.MethodPost, Path: "/likes", Public: p.config.AllowAnonymous},
+			// A batch lookup that reads like counts; POST only to carry the
+			// id list in a body.
+			{Method: fiber.MethodPost, Path: "/likes/state", Public: true},
+			{Method: fiber.MethodPut, Path: "/likes/:id"},
+			{Method: fiber.MethodDelete, Path: "/likes/:id"},
+		},
+	}
 }
 
-func (p *LikeablePlugin) Initialize(config map[string]interface{}) error {
-	p.config = DefaultConfig()
-
-	if db, ok := config["database"].(database.Database); ok {
-		p.db = db
-		p.config.Database = db
+func (p *LikeablePlugin) Initialize(raw map[string]any) error {
+	cfg, env, err := plugin.DecodeConfig[Config](raw)
+	if err != nil {
+		return err
 	}
-
-	if allowedTypes, ok := config["allowed_types"].([]interface{}); ok {
-		types := make([]string, 0, len(allowedTypes))
-		for _, t := range allowedTypes {
-			if str, ok := t.(string); ok {
-				types = append(types, str)
-			}
-		}
-		if len(types) > 0 {
-			p.config.AllowedTypes = types
-		}
-	}
-
-	if paginationLimit, ok := config["pagination_limit"].(int); ok {
-		p.config.PaginationLimit = paginationLimit
-	}
-
-	if maxPaginationLimit, ok := config["max_pagination_limit"].(int); ok {
-		p.config.MaxPaginationLimit = maxPaginationLimit
-	}
-
-	if enableUserLikes, ok := config["enable_user_likes"].(bool); ok {
-		p.config.EnableUserLikes = enableUserLikes
-	}
-
-	return p.config.Validate()
-}
-
-func (p *LikeablePlugin) Handler() fiber.Handler {
-	return func(c fiber.Ctx) error {
-		return c.Next()
-	}
+	cfg.Database = env.DB
+	cfg.AuthMiddleware = env.AuthMiddleware()
+	p.config, p.db = *cfg, env.DB
+	return nil
 }
 
 func (p *LikeablePlugin) SetupEndpoints(router fiber.Router) error {
@@ -74,7 +65,7 @@ func (p *LikeablePlugin) SetupEndpoints(router fiber.Router) error {
 	return nil
 }
 
-func (p *LikeablePlugin) MigrationSource() interface{} {
+func (p *LikeablePlugin) MigrationSource() any {
 	return migrations.GetMigrations()
 }
 

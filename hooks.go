@@ -27,14 +27,14 @@ func NewLikeHooks(db database.Database, config *Config) *LikeHooks {
 func (h *LikeHooks) CreateHook(c fiber.Ctx, dto LikeCreateDTO, model *Like) error {
 	if dto.Likeable == "user" {
 		if !h.config.EnableUserLikes {
-			return fiber.NewError(400, "user likes are not enabled")
+			return fiber.NewError(fiber.StatusBadRequest, "user likes are not enabled")
 		}
 		if dto.LikedId == nil || *dto.LikedId == "" {
-			return fiber.NewError(400, "likedId is required when liking a user")
+			return fiber.NewError(fiber.StatusBadRequest, "likedId is required when liking a user")
 		}
 	} else {
 		if !h.config.IsAllowedType(dto.Likeable) {
-			return fiber.NewError(400, "likeable type is not allowed")
+			return fiber.NewError(fiber.StatusBadRequest, "likeable type is not allowed")
 		}
 	}
 
@@ -56,7 +56,7 @@ func (h *LikeHooks) CreateHook(c fiber.Ctx, dto LikeCreateDTO, model *Like) erro
 }
 
 func (h *LikeHooks) UpdateHook(c fiber.Ctx, dto LikeUpdateDTO, model *Like) error {
-	return fiber.NewError(405, "Method not implemented")
+	return fiber.NewError(fiber.StatusMethodNotAllowed, "Method not implemented")
 }
 
 func (h *LikeHooks) DeleteHook(c fiber.Ctx, id any) error {
@@ -64,12 +64,12 @@ func (h *LikeHooks) DeleteHook(c fiber.Ctx, id any) error {
 
 	existing, err := h.getLike(ctx, id)
 	if err != nil {
-		return fiber.NewError(404, "Not found")
+		return fiber.NewError(fiber.StatusNotFound, "Not found")
 	}
 
 	user := auth.GetAuthenticatedUser(c)
 	if user == nil || existing.LikerId == nil || *existing.LikerId != user.UserID {
-		return fiber.NewError(403, "You can only delete your own likes")
+		return fiber.NewError(fiber.StatusForbidden, "You can only delete your own likes")
 	}
 
 	return nil
